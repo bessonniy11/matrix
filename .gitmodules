@@ -1,6 +1,9 @@
 [submodule "projects/element-desktop"]
 	path = projects/element-desktop
 	url = https://github.com/bessonniy11/element-desktop.git
+[submodule "projects/element-web"]
+	path = projects/element-web
+	url = https://github.com/bessonniy11/element-web.git
 [submodule "projects/element-ios"]
 	path = projects/element-ios
 	url = https://github.com/bessonniy11/element-ios.git
