@@ -30,6 +30,7 @@ git submodule status --recursive
 - `projects/element-desktop`
 - `projects/element-ios`
 - `projects/element-android`
+- `projects/element-x-android` (Element X для Android; Play — `io.element.android.x`)
 - `projects/element-web`
 
 ### Важно: ZIP-архивы и Git LFS
@@ -89,7 +90,7 @@ git status
 После обновления нужно закоммитить новые gitlink-указатели в родительском репозитории:
 
 ```powershell
-git add .gitmodules projects/element-desktop projects/element-ios projects/element-android projects/element-web
+git add .gitmodules projects/element-desktop projects/element-ios projects/element-android projects/element-x-android projects/element-web
 git commit -m "chore: update submodule pointers"
 ```
 

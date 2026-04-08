@@ -10,4 +10,6 @@
 [submodule "projects/element-android"]
 	path = projects/element-android
 	url = https://github.com/bessonniy11/element-android.git
-
+[submodule "projects/element-x-android"]
+	path = projects/element-x-android
+	url = https://github.com/bessonniy11/element-x-android.git
