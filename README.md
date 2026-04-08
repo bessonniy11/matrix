@@ -111,6 +111,91 @@ git commit -m "chore: add submodule <name>"
 - Если завис `git lfs push origin --all`: подожди, операция может идти долго на больших репозиториях; при необходимости пушь сначала рабочую ветку, затем теги.
 - Если CI использует этот репозиторий: обязательно включи шаг `git submodule update --init --recursive`.
 
+### element-android: один debug APK под телефон (arm64), без пяти сплитов
+
+По умолчанию `vector-app` собирает **несколько** APK по ABI плюс **universal**. Для локальных итераций на реальном смартфоне обычно достаточно **`vector-gplay-arm64-v8a-debug.apk`**.
+
+#### Команда (из каталога `projects/element-android`)
+
+```powershell
+.\gradlew.bat :vector-app:assembleGplayDebug -PtargetAbi=arm64-v8a
+```
+
+Установка на подключённое устройство:
+
+```powershell
+.\gradlew.bat :vector-app:installGplayDebug -PtargetAbi=arm64-v8a
+```
+
+**Важно:** параметр **`-PtargetAbi=...`** сам по себе ничего не меняет, если в `vector-app/build.gradle` **нет** логики, которая его читает. Без неё Gradle по-прежнему соберёт все варианты.
+
+#### Где лежит артефакт
+
+`projects/element-android/vector-app/build/outputs/apk/gplay/debug/vector-gplay-arm64-v8a-debug.apk`
+
+Допустимые значения: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64` (эмулятор x86_64 — `x86_64`).
+
+#### Быстрые локальные правки в `vector-app/build.gradle` (не обязательно коммитить)
+
+Если на текущей ветке **нет** поддержки `targetAbi`, добавь **сразу после** блока с `ext.abiVersionCodes = [...]` и **перед** `android {`:
+
+```gradle
+ext.supportedAbis = ["armeabi-v7a", "x86", "arm64-v8a", "x86_64"]
+
+// Локально: -PtargetAbi=arm64-v8a — один APK и быстрее упаковка. Без параметра — как в CI (все ABI + universal).
+def requestedAbi = project.findProperty("targetAbi")?.toString()
+if (requestedAbi && !project.ext.supportedAbis.contains(requestedAbi)) {
+    throw new GradleException("Unsupported targetAbi '${requestedAbi}'. Supported values: ${project.ext.supportedAbis.join(', ')}")
+}
+def selectedAbis = requestedAbi ? [requestedAbi] : project.ext.supportedAbis
+def buildUniversalApk = !requestedAbi
+```
+
+Внутри `defaultConfig { ... }` **замени** жёстко прошитые `ndk { abiFilters ... }` и список `include` / `universalApk` в `splits.abi` на использование переменных:
+
+```gradle
+        // Keep abiFilter aligned with selectedAbis; universal только без -PtargetAbi.
+        ndk {
+            if (buildUniversalApk) {
+                abiFilters(*selectedAbis as String[])
+            }
+        }
+
+        splits {
+            abi {
+                enable true
+                reset()
+                include(*selectedAbis as String[])
+                universalApk buildUniversalApk
+            }
+        }
+```
+
+Типичный **исходный** фрагмент (который нужно заменить) выглядит так:
+
+```gradle
+        ndk {
+            abiFilters "armeabi-v7a", "x86", 'arm64-v8a', 'x86_64'
+        }
+
+        splits {
+            abi {
+                enable true
+                reset()
+                include "armeabi-v7a", "x86", "arm64-v8a", "x86_64"
+                universalApk true
+            }
+        }
+```
+
+#### Альтернатива флагу в командной строке
+
+Можно один раз прописать в **`projects/element-android/gradle.properties`** строку `targetAbi=arm64-v8a` — **не коммить**, если CI или другие разработчики ожидают полный набор APK.
+
+#### Про название «Element X» в Google Play
+
+Клиент в Play называется **Element X**, а в этом репозитории **gplay debug** часто выставляет имя вроде **Element Classic - dbg** (`resValue` для `app_name` в `vector-app/build.gradle`). Соответствие ветки именно **Play-сборке** нужно смотреть по **product flavor**, подписи и ветке upstream; это отдельно от схемы со `targetAbi`.
+
 ### Ежедневный workflow (коротко)
 
 1. Работай в нужном сабмодуле, ветвись от целевой ветки (`develop`/`dev`):
