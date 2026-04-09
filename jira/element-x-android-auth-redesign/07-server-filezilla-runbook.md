@@ -76,6 +76,8 @@ dig +short auth.matrix.ibessonniy.ru
 ```bash
 sudo mkdir -p /opt/element-auth-gateway/releases/2026-04-10_01
 sudo mkdir -p /etc/element-auth-gateway
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin element-auth || true
+sudo chown -R element-auth:element-auth /opt/element-auth-gateway
 ```
 
 ### Шаг 2. Залить файлы через FileZilla
@@ -86,6 +88,7 @@ sudo mkdir -p /etc/element-auth-gateway
 ```bash
 sudo chmod 750 /opt/element-auth-gateway/releases/2026-04-10_01/auth-gateway
 sudo chmod 600 /etc/element-auth-gateway/app.env
+sudo chown element-auth:element-auth /opt/element-auth-gateway/releases/2026-04-10_01/auth-gateway
 ```
 
 ### Шаг 4. Создать symlink `current`
@@ -103,7 +106,7 @@ After=network.target
 
 [Service]
 Type=simple
-User=root
+User=element-auth
 WorkingDirectory=/opt/element-auth-gateway/current
 EnvironmentFile=/etc/element-auth-gateway/app.env
 ExecStart=/opt/element-auth-gateway/current/auth-gateway
@@ -115,13 +118,13 @@ WantedBy=multi-user.target
 ```
 
 Варианты запуска сервиса:
-1. `User=root` (быстрый MVP, выше риск).
-2. Отдельный системный пользователь, например `element-auth` (рекомендуемо).
+1. Отдельный системный пользователь, например `element-auth` (рекомендуемо и для MVP, и для PROD).
+2. `User=root` только как аварийный временный обходной путь.
 3. Контейнерный запуск (позже, при усложнении эксплуатации).
 
 Решение для проекта:
-- MVP: допускается `User=root`.
-- Перед продом: обязательно переход на отдельного service-user (`element-auth`) с минимальными правами.
+- MVP: запускать сразу под отдельным service-user (`element-auth`).
+- PROD: тот же подход, дополнительно ужесточить sandbox-параметры systemd (`NoNewPrivileges`, `PrivateTmp`, `ProtectSystem` и т.д.).
 
 ### Шаг 6. Запустить сервис
 ```bash

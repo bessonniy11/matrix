@@ -83,7 +83,8 @@
 - Для email-восстановления используется флаг `email_recovery_enabled`:
   - для `custom_auth_v1` по умолчанию `true`;
   - для `admin_manual` и `legacy` по умолчанию `false` до явной привязки/валидации email.
-- `resolve/reset` не должен работать по аккаунтам без `email_recovery_enabled=true`.
+- `reset` не должен работать по аккаунтам без `email_recovery_enabled=true`.
+- Вход по email допускается только при единственном валидном соответствии `email -> login`; при отсутствии/неоднозначности используется тот же внешний ответ, что и при неверном пароле.
 - Внешний ответ reset при этом остается одинаковым (без утечки наличия/статуса аккаунта).
 - Управление ручными пользователями и их атрибутами выполняется через существующий `synapse-admin`; отдельная кастомная админка не требуется.
 
@@ -155,6 +156,7 @@
 - Действие:
   - генерация нового пароля;
   - отправка письма с `login` и `password`;
+  - в registration-session сохраняется только криптостойкий хэш пароля (без plaintext);
   - создание `registration_session_id`.
 - Выход: `registration_session_id`, `expires_at`.
 - Защиты:
@@ -169,6 +171,7 @@
 `POST /auth/registration/verify-password`
 - Вход: `registration_session_id`, `password`.
 - Выход: `verified_token`, `expires_at`.
+- Сравнение пароля: только по хэшу из registration-session и в constant-time режиме.
 - Защиты:
   - лимит попыток ввода пароля в рамках registration-session;
   - lockout сессии после исчерпания попыток;
@@ -203,10 +206,19 @@
   - короткоживущий;
   - инвалидируется после успешного `complete`.
 
-### 5) Resolve логина
-`POST /auth/login/resolve`
-- Вход: `identifier` (email или login), `homeserver`.
-- Выход: `resolved_login`, `identifier_type`.
+### 5) Логин по идентификатору (без раскрытия логина)
+`POST /auth/login/password`
+- Вход: `identifier` (email или login), `password`, `homeserver`.
+- Поведение:
+  - backend выполняет внутренний resolve `email -> login` (если нужен);
+  - при неверном пароле, отсутствии аккаунта, неоднозначном email, отключенном custom-flow или неподдерживаемом homeserver возвращается один и тот же внешний результат ошибки;
+  - отдельный публичный endpoint с выдачей `resolved_login` не используется.
+- Выход:
+  - успех: Matrix-сессия (`access_token`, `refresh_token?`, `user_id`, `device_id`);
+  - ошибка: единый `LOGIN_FAILED` без детализации причины.
+- Анти-enumeration:
+  - одинаковая семантика ошибки для всех негативных кейсов;
+  - одинаковый HTTP-статус и близкое время ответа в пределах защитного окна.
 
 ### 6) Запрос сброса пароля
 `POST /auth/password/reset/request`
@@ -223,11 +235,28 @@
 - Поведение сессий:
   - активные сессии на других устройствах не инвалидируются автоматически при reset.
 
-### 7) Логин
+### 7) Совместимость логина
 - Старые/официальные клиенты: обычный Matrix login.
 - Новый клиент:
-  - для email сначала `resolve`, затем обычный Matrix login;
-  - для login — сразу обычный Matrix login.
+  - использует `POST /auth/login/password` для входа по `login/email`;
+  - не вызывает публичный `resolve` и не получает логин в явном виде до факта успешной аутентификации.
+
+## Согласованность SMTP <-> Matrix (обязательное поведение)
+- Для `registration/start`:
+  - если отправка письма не подтверждена SMTP-сервером, registration-session не создается;
+  - до `registration/complete` аккаунт/пароль в Matrix не создаются и не меняются.
+- Для `password/reset/request`:
+  - если SMTP не подтвердил прием письма, пароль в Matrix не меняется;
+  - смена пароля в Matrix выполняется только после успешного SMTP accept;
+  - если после SMTP accept обновление пароля в Matrix не удалось, запускается компенсирующий процесс (повтор reset с новой парой `login + password` до успешной синхронизации), а инцидент уходит в алертинг.
+- Принцип на отказ: не оставлять пользователя в состоянии «пароль в Matrix изменен, но письмо не принято SMTP».
+
+## Lifecycle пароля и хранение секретов
+- Plaintext-пароли не сохраняются в Redis/БД/логах.
+- В registration-session хранится только `password_hash` (рекомендуемо `argon2id`) + metadata попыток/TTL.
+- Сравнение пароля при `verify-password` выполняется в constant-time.
+- Секреты и SMTP-креды хранятся только в `app.env`/секрет-хранилище сервера, не в git.
+- После `complete`/`expire`/`lockout` временные секретные данные уничтожаются фоновым cleanup-job.
 
 ## Ошибки (минимум)
 - `LOGIN_ALREADY_USED`
@@ -237,6 +266,7 @@
 - `REGISTRATION_SESSION_INVALID`
 - `RESET_RATE_LIMITED`
 - `RESET_COOLDOWN_ACTIVE`
+- `LOGIN_FAILED`
 - `CUSTOM_AUTH_NOT_AVAILABLE_FOR_HOMESERVER`
 - `VERIFY_ATTEMPTS_EXCEEDED`
 
@@ -255,7 +285,7 @@
   - одинаковый публичный ответ на reset;
   - cooldown + rate-limit;
   - ограничение попыток на `verify-password`;
-  - аудит-лог всех операций `start/verify/complete/reset`;
+  - аудит-лог всех операций `start/verify/complete/reset/login-by-identifier`;
   - уведомление пользователя о каждом reset-событии по email;
   - исключение утечки паролей/PII в логах.
 - SMTP-операционка:
@@ -291,6 +321,8 @@
   - `password_reset_requested`
   - `password_reset_cooldown_blocked`
   - `password_reset_rate_limited`
-  - `login_resolve_hit/miss`
+  - `login_identifier_attempt`
+  - `login_identifier_success`
+  - `login_identifier_failed_generic`
   - `custom_auth_flag_on/off`
 - Сквозной `request_id` на все auth-операции.

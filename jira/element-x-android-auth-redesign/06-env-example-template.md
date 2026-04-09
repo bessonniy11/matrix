@@ -92,6 +92,9 @@ PASSWORD_REQUIRE_UPPER=true
 PASSWORD_REQUIRE_LOWER=true
 PASSWORD_REQUIRE_DIGIT=true
 
+# Алгоритм хэширования временных паролей/секретов (plaintext не хранить)
+PASSWORD_HASH_ALGO=argon2id
+
 
 # =========================
 # Phone Policy (RU only)
@@ -123,7 +126,7 @@ SMTP_USER=__CHANGE_ME__
 SMTP_PASS=__CHANGE_ME__
 
 # Адрес отправителя
-SMTP_FROM=no-reply@auth.ibessonniy.ru
+SMTP_FROM=no-reply@auth.matrix.ibessonniy.ru
 
 # Таймауты и ретраи
 SMTP_CONNECT_TIMEOUT_SECONDS=10
@@ -162,6 +165,9 @@ LOG_REDACT_SECRETS=true
 
 # Формат логов: json | text
 LOG_FORMAT=json
+
+# Защитная задержка для негативных login-ответов (анти-enumeration/тайминг-атаки)
+LOGIN_FAILED_MIN_DELAY_MS=700
 
 # Технический аудит событий auth.
 # Текущий этап: log shipper + SIEM (без выделенного Postgres).
