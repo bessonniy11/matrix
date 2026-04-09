@@ -195,7 +195,37 @@ def buildUniversalApk = !requestedAbi
 
 #### Про название «Element X» в Google Play
 
-Клиент в Play называется **Element X**, а в этом репозитории **gplay debug** часто выставляет имя вроде **Element Classic - dbg** (`resValue` для `app_name` в `vector-app/build.gradle`). Соответствие ветки именно **Play-сборке** нужно смотреть по **product flavor**, подписи и ветке upstream; это отдельно от схемы со `targetAbi`.
+Клиент в Play называется **Element X**, а в **`element-android`** (**Classic**) **gplay debug** часто выставляет имя вроде **Element Classic - dbg** (`vector-app/build.gradle`). Репозиторий **`element-x-android`** — это как раз клиент уровня **Element X** (Compose, Rust SDK); сабмодуль: `projects/element-x-android`.
+
+### element-x-android: один debug APK (arm64), быстрее упаковки
+
+Модуль приложения — **`app`**, flavor по умолчанию — **`gplay`**. Без параметра Gradle собирает **несколько** APK по ABI и **universal**. Для телефона обычно достаточно **arm64-v8a**.
+
+В **`projects/element-x-android/app/build.gradle.kts`** уже заложена поддержка **`-PtargetAbi`** (тот же смысл, что и в `element-android`).
+
+#### Команда (из каталога `projects/element-x-android`)
+
+```powershell
+.\gradlew.bat :app:assembleGplayDebug -PtargetAbi=arm64-v8a
+```
+
+Установка на устройство:
+
+```powershell
+.\gradlew.bat :app:installGplayDebug -PtargetAbi=arm64-v8a
+```
+
+#### Где лежит артефакт
+
+`projects/element-x-android/app/build/outputs/apk/gplay/debug/` — файл вида **`app-gplay-arm64-v8a-debug.apk`** (префикс модуля `app`).
+
+Допустимые значения **`targetAbi`**: `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`.
+
+У **element-x-android** при **`-PtargetAbi`** в `app/build.gradle.kts` **не** выставляются **`ndk.abiFilters`** (только **splits**), иначе AGP падает с *Conflicting configuration … ndk abiFilters … splits abi filters*.
+
+#### Локально без `-P` в командной строке
+
+В **`projects/element-x-android/gradle.properties`** можно временно добавить **`targetAbi=arm64-v8a`** — **не коммить**, если это сломает ожидания CI.
 
 ### Ежедневный workflow (коротко)
 
@@ -214,3 +244,15 @@ def buildUniversalApk = !requestedAbi
    git commit -m "chore: update <repo-name> submodule pointer"
    git push origin dev
    ```
+
+### element-x-android: краткий вывод по «ломается вход / вылет при выборе сервера» (разобрать позже)
+
+На одной и той же машине **официальный Element X с Play работал**, а **самосбор** давал вылет при выборе своего homeserver и «вечную» загрузку на matrix.org. После **пересборки всё стало нормально**.
+
+**Что имело смысл в такой ситуации (зафиксировать для расследования):**
+
+1. **Локальный Rust SDK** — если существует файл `projects/element-x-android/libraries/rustsdk/matrix-rust-sdk.aar`, то в **debug** Gradle подменяет Maven-артефакт (`libraries/matrix/impl/build.gradle.kts`); возможна рассинхронизация нативных `.so` и Kotlin/Rust FFI относительно кода приложения. Для проверки: удалить `.aar`, `gradlew clean`, собрать снова.
+2. **Release vs debug** — в магазине стоит **release**; для сравнения с Play удобнее **`.\gradlew.bat :app:assembleGplayRelease`** (в FOSS-сборке release часто подписан debug-keystore из репо). Пакет совпадает с Play: `io.element.android.x`.
+3. **Какой APK ставить** — артефакты в `app/build/outputs/apk/gplay/<debug|release>/`; при splits не перепутать **universal** и split по ABI с архитектурой телефона.
+
+**Итог для последующего разбора:** первичные кандидаты на причину — **наличие/содержимое `matrix-rust-sdk.aar` + тип сборки (debug/release) + выбранный APK**, а не правки имени приложения или `targetAbi` сами по себе. Точную причину без сохранённого `adb logcat` и истории «какая команда gradle и какой файл ставили» не закрыть.
