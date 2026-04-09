@@ -60,6 +60,18 @@
 
 ## Шаги развёртывания (первый запуск)
 
+### Шаг 0. DNS и TLS (обязательный pre-step)
+1. Создать DNS-запись:
+   - `auth.matrix.ibessonniy.ru -> A -> <IP вашего VPS>`.
+2. Проверить резолв:
+```bash
+dig +short auth.matrix.ibessonniy.ru
+```
+3. Выпустить сертификат для `auth.matrix.ibessonniy.ru` (Let's Encrypt / ваш способ).
+4. Убедиться, что на сервере есть:
+   - `/etc/letsencrypt/live/auth.matrix.ibessonniy.ru/fullchain.pem`
+   - `/etc/letsencrypt/live/auth.matrix.ibessonniy.ru/privkey.pem`
+
 ### Шаг 1. Подготовить каталоги и права
 ```bash
 sudo mkdir -p /opt/element-auth-gateway/releases/2026-04-10_01
@@ -102,7 +114,14 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
-Примечание: для MVP можно `User=root`, позже лучше перейти на отдельного service user.
+Варианты запуска сервиса:
+1. `User=root` (быстрый MVP, выше риск).
+2. Отдельный системный пользователь, например `element-auth` (рекомендуемо).
+3. Контейнерный запуск (позже, при усложнении эксплуатации).
+
+Решение для проекта:
+- MVP: допускается `User=root`.
+- Перед продом: обязательно переход на отдельного service-user (`element-auth`) с минимальными правами.
 
 ### Шаг 6. Запустить сервис
 ```bash
