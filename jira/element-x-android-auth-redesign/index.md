@@ -16,6 +16,7 @@
 - [05-deployment-and-rollback.md](./05-deployment-and-rollback.md) — практическая схема выкладки backend на VPS и безопасного отката.
 - [06-env-example-template.md](./06-env-example-template.md) — эталонный шаблон `.env.example` для `matrix-auth-gateway` (MVP + PROD ориентиры).
 - [07-server-filezilla-runbook.md](./07-server-filezilla-runbook.md) — детальный пошаговый план: что заливать через FileZilla, куда класть файлы, запуск и rollback.
+- [tasks.md](./tasks.md) — поэтапный план реализации (MVP -> Prod) с чекбоксами.
 
 ## Зафиксированные принципы
 - Старые и официальные клиенты (Android/iOS/Desktop/Web) продолжают работать через обычный Matrix login без изменений.
@@ -44,4 +45,4 @@
 
 ## Статус
 Документация обновлена под новую модель авторизации/регистрации, зафиксированный backend-стек, модель хранения backend в git submodule, preflight-требования к серверу, уточненные API-контракты/телефонную модель и MVP->prod правила для SMTP/PII (draft v4.3).
-`tasks.md` можно готовить для MVP после фиксации технических решений; отложенные вопросы из [04-risks-and-open-questions.md](./04-risks-and-open-questions.md) закрываются перед прод-запуском.
+`tasks.md` подготовлен для MVP; отложенные вопросы из [04-risks-and-open-questions.md](./04-risks-and-open-questions.md) закрываются перед прод-запуском.
