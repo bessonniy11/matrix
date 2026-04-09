@@ -98,6 +98,15 @@
 - Для ускорения допускается кэш в Redis, но без статуса source-of-truth.
 - Варианты 2 и 3 как основной источник отклоняются на текущем этапе.
 
+### Финальная политика хранения флагов (утверждено)
+- Флаги хранятся в Matrix account data пользователя в кастомном namespace `com.ibessonniy.auth_meta`.
+- Минимальный набор:
+  - `auth_origin`: `custom_auth_v1 | admin_manual | legacy`;
+  - `email_recovery_enabled`: `true | false`.
+- Правила по умолчанию:
+  - если запись отсутствует, backend трактует пользователя как `legacy` и `email_recovery_enabled=false`;
+  - для новых регистраций через новый flow backend создает запись с `auth_origin=custom_auth_v1` и `email_recovery_enabled=true`.
+
 ## Нормализация идентификаторов
 - Email сравнивается в нормализованном виде: `trim` + `lowercase` всего адреса, без provider-specific преобразований (без удаления точек/плюс-алиасов).
 - Поддерживаются только российские телефоны (`+7`).
@@ -122,6 +131,17 @@
   - `reserve:email:<email_norm>`
   - `reserve:phone:<phone_unique_key>`
 - Резервации короткоживущие (TTL), освобождаются при `complete/expire`.
+
+## Миграционная политика для legacy/admin_manual (утверждено)
+- Цель: не ломать старых и вручную созданных пользователей при включении новой логики.
+- Правило MVP:
+  - новый email-reset включается автоматически только для `custom_auth_v1`;
+  - для `legacy` и `admin_manual` действует safe-default: `email_recovery_enabled=false`;
+  - стандартный вход `login + password` работает без изменений для всех.
+- Перед расширением на legacy/admin_manual выполняется отдельная миграционная операция:
+  - отчёт по пользователям без email;
+  - отчёт по дублям email/phone;
+  - точечное включение `email_recovery_enabled=true` только для чистых аккаунтов.
 
 ## Контракты API (предлагаемый минимум)
 
