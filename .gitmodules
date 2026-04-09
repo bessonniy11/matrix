@@ -13,3 +13,6 @@
 [submodule "projects/element-x-android"]
 	path = projects/element-x-android
 	url = https://github.com/bessonniy11/element-x-android.git
+[submodule "projects/matrix-auth-gateway"]
+	path = projects/matrix-auth-gateway
+	url = https://github.com/bessonniy11/matrix-auth-gateway.git
