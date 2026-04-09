@@ -1,79 +1,119 @@
 ﻿# 03. Backend и API спецификация
 
-## Почему backend обязателен
-Требуемый сценарий (email-шаг, поиск логина по email, обязательный телефон, анкета профиля) не покрывается текущим клиентским Matrix login API в проекте и требует отдельного backend-контракта.
+## Архитектурная модель
+- Дорабатывается backend-слой в вашем контуре рядом с `matrix.ibessonniy.ru`.
+- Стандартные Matrix endpoints (`/_matrix/client/*`) не ломаются.
+- Новая логика email-паролей активируется только по явному клиентскому признаку (`custom_auth_v1`).
+- Без признака нового режима все клиенты работают по старому протоколу Matrix login.
 
-## Принятое архитектурное решение
-- Да, backend дорабатывается на стороне вашего серверного контура, где развернут `matrix.ibessonniy.ru`.
-- Базовая Matrix-логика авторизации не меняется и остается полностью совместимой.
-- Новый сценарий реализуется как отдельный auth-layer (gateway/service), а не как ломающее изменение стандартного Matrix API.
+## Принятые бизнес-правила
+- Email уникальный.
+- Телефон уникальный.
+- При регистрации пароль генерируется и отправляется на email.
+- Отправленный пароль рабочий до следующего reset-запроса.
+- При `Забыл пароль` отправляется новый пароль + логин.
+- Ответ на reset наружу одинаковый (защита от перебора аккаунтов).
+- Cooldown reset: 2 минуты.
+- Rate-limit по email/логину/IP.
+- Источник истины по аккаунтам и идентификаторам: Matrix.
 
-## Предлагаемый минимальный API-контракт
+## Контракты API (предлагаемый минимум)
 
-### 1) Инициация регистрации
+### 1) Старт регистрации
 `POST /auth/registration/start`
-- Вход: `email`, `homeserver`.
-- Выход: `registration_session_id`, `delivery_channel`, `expires_at`.
-- Действие: отправить одноразовый код/секрет на email.
+- Вход: `login`, `email`, `homeserver`.
+- Проверки:
+  - `login` соответствует `^[a-z]+$`;
+  - уникальность `login`;
+  - уникальность `email`.
+- Действие:
+  - генерация нового пароля;
+  - отправка письма с `login` и `password`;
+  - создание `registration_session_id`.
+- Выход: `registration_session_id`, `expires_at`.
 
-### 2) Подтверждение email-кода
-`POST /auth/registration/verify`
-- Вход: `registration_session_id`, `code`.
+### 2) Подтверждение пароля из письма
+`POST /auth/registration/verify-password`
+- Вход: `registration_session_id`, `password`.
 - Выход: `verified_token`, `expires_at`.
 
-### 3) Проверка логина
-`POST /auth/registration/check-login`
-- Вход: `verified_token`, `login`.
-- Выход: `available: boolean`, `reason`.
+### 3) Статус регистрации (для resume)
+`GET /auth/registration/status?registration_session_id=...`
+- Выход: `status` (`pending`, `verified`, `expired`, `completed`), `expires_at`.
+- Нужен для корректного восстановления регистрации после закрытия приложения.
 
 ### 4) Завершение регистрации
 `POST /auth/registration/complete`
-- Вход: `verified_token`, `login`, `display_name`, `phone`, `email(read-only from session)`, `password`, `avatar_upload_ref`.
-- Выход: либо готовая Matrix-сессия (access token + user id + device id), либо одноразовый обменный код для получения Matrix-сессии.
+- Вход: `verified_token`, `display_name`, `phone`, `avatar_upload_ref?`.
+- Важный момент:
+  - `login`, `email`, `password` берутся из registration-сессии (не передаются заново клиентом).
+- Проверки:
+  - уникальность `phone`;
+  - обязательность `phone`.
+- Выход: Matrix-сессия или exchange-код для входа.
 
-### 5) Resolve логина по email
+### 5) Resolve логина
 `POST /auth/login/resolve`
 - Вход: `identifier` (email или login), `homeserver`.
 - Выход: `resolved_login`, `identifier_type`.
 
-### 6) Логин
-- Для старых и существующих пользователей: стандартный Matrix login по `логин + пароль`.
-- Для нового клиента можно использовать resolve-этап перед стандартным Matrix login (если введен email).
+### 6) Запрос сброса пароля
+`POST /auth/password/reset/request`
+- Вход: `identifier` (email или login), `homeserver`.
+- Поведение:
+  - если аккаунт найден, генерируется новый пароль и отправляется письмо с `login + password`;
+  - если не найден, наружу возвращается тот же ответ.
+- Ограничения:
+  - cooldown 2 минуты;
+  - rate-limit по email/логину/IP.
+- Выход (всегда одинаковый): `accepted=true`, `retry_after_seconds`.
 
-## Флаг включения новой логики (обратная совместимость)
-- Новая логика регистрации/resolve срабатывает только при явном признаке нового клиента.
-- Рекомендуемый механизм:
-  - заголовок: `X-Client-Auth-Mode: custom_auth_v1`;
-  - заголовок: `X-Client-App: element-x-android-bessonniy`.
-- Если флаг не передан:
-  - backend не запускает новый registration flow;
-  - стандартная авторизация Matrix работает как раньше;
-  - официальные клиенты (Android/iOS/Web/другие версии) не затрагиваются.
-- Для защиты от случайного/чужого включения режима добавить allowlist client-id или подпись запроса (HMAC/JWT между вашим приложением и auth-layer).
+### 7) Логин
+- Старые/официальные клиенты: обычный Matrix login.
+- Новый клиент:
+  - для email сначала `resolve`, затем обычный Matrix login;
+  - для login — сразу обычный Matrix login.
 
-## Поведение для существующих пользователей
-- Пользователи, уже зарегистрированные ранее в классическом/официальном приложении, продолжают входить по старой схеме без изменений.
-- Миграция credential-flow для старых клиентов не требуется.
-- Новый email-код применяется только к новому процессу регистрации.
+## Ошибки (минимум)
+- `LOGIN_ALREADY_USED`
+- `EMAIL_ALREADY_USED`
+- `PHONE_ALREADY_USED`
+- `REGISTRATION_SESSION_EXPIRED`
+- `REGISTRATION_SESSION_INVALID`
+- `RESET_RATE_LIMITED`
+- `RESET_COOLDOWN_ACTIVE`
 
-## Security и compliance требования
-- Нельзя отправлять постоянный пароль пользователя по email.
-- Одноразовый код/секрет с коротким TTL и ограничением попыток.
-- После успешной верификации пользователь задает собственный постоянный пароль.
-- Rate-limit на email и IP.
-- CAPTCHA или антибот на `start/verify` при аномалиях.
-- Логи без утечки PII/секретов.
-- Телефон и email — PII: хранение/шифрование/retention-policy и legal-основание.
+## Флаг нового режима (обратная совместимость)
+Рекомендуемые заголовки:
+- `X-Client-Auth-Mode: custom_auth_v1`
+- `X-Client-App: element-x-android-bessonniy`
+
+Правило:
+- если флагов нет — никакой новой логики email-паролей не применяется;
+- официальный Android/iOS/Desktop/Web не требует изменений.
+
+## Безопасность и эксплуатация
+- Принят осознанный риск: пароль доставляется по email и является рабочим.
+- Минимальные обязательные защиты:
+  - одинаковый публичный ответ на reset;
+  - cooldown + rate-limit;
+  - аудит-лог всех операций `start/verify/complete/reset`;
+  - уведомление пользователя о каждом reset-событии по email;
+  - исключение утечки паролей/PII в логах.
 
 ## Интеграция с Matrix
-- Вариант 1: backend создаёт пользователя через админ-контур HS (строго ограниченный сервисный доступ).
-- Вариант 2: backend оркестрирует клиентскую регистрацию через Matrix registration API и policy-слой.
-- В обоих вариантах нужен аудит и ограничения по правам сервисного токена.
-- Важно: стандартные endpoints `/_matrix/client/*` остаются стандартными и обратно совместимыми.
+- Все учетные изменения синхронизируются с Matrix как с единственным источником истины.
+- Если Matrix-слой не покрывает отдельные проверки напрямую (например, уникальность email/phone в нужной модели), backend использует синхронный индекс с Matrix как master-source.
 
-## SLA/наблюдаемость
-- Явные коды ошибок для каждого шага.
-- Идемпотентность для `start` и `complete`.
-- Метрики: `start_sent`, `verify_ok`, `verify_fail`, `complete_ok`, `login_resolve_hit/miss`.
-- Отдельные метрики по флагу: `custom_auth_flag_on/off`, `custom_auth_rejected`.
-- Трассировка request-id сквозь клиент и backend.
+## Наблюдаемость
+- Метрики:
+  - `registration_start_sent`
+  - `registration_verify_ok/fail`
+  - `registration_complete_ok/fail`
+  - `registration_resume_attempt`
+  - `password_reset_requested`
+  - `password_reset_cooldown_blocked`
+  - `password_reset_rate_limited`
+  - `login_resolve_hit/miss`
+  - `custom_auth_flag_on/off`
+- Сквозной `request_id` на все auth-операции.
