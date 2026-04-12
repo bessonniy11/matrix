@@ -256,3 +256,95 @@ def buildUniversalApk = !requestedAbi
 3. **Какой APK ставить** — артефакты в `app/build/outputs/apk/gplay/<debug|release>/`; при splits не перепутать **universal** и split по ABI с архитектурой телефона.
 
 **Итог для последующего разбора:** первичные кандидаты на причину — **наличие/содержимое `matrix-rust-sdk.aar` + тип сборки (debug/release) + выбранный APK**, а не правки имени приложения или `targetAbi` сами по себе. Точную причину без сохранённого `adb logcat` и истории «какая команда gradle и какой файл ставили» не закрыть.
+
+## Лимит загрузки файлов (Matrix/Synapse + nginx)
+
+Ниже зафиксирован рабочий порядок, как увеличить лимит загрузки, например до **1 ГБ**.
+
+Важно: фактический лимит определяется минимумом из:
+- `max_upload_size` в Synapse;
+- `client_max_body_size` в nginx (reverse proxy).
+
+Если в одном месте `1G`, а в другом `100M`, итогом будет `100M`.
+
+### 1. Выставить лимит в Synapse
+
+```bash
+sudo cp /etc/matrix-synapse/homeserver.yaml /etc/matrix-synapse/homeserver.yaml.bak.$(date +%F-%H%M%S)
+
+if grep -qE '^[[:space:]]*max_upload_size:' /etc/matrix-synapse/homeserver.yaml; then
+  sudo sed -i -E 's/^[[:space:]]*max_upload_size:.*/max_upload_size: 1G/' /etc/matrix-synapse/homeserver.yaml
+else
+  echo 'max_upload_size: 1G' | sudo tee -a /etc/matrix-synapse/homeserver.yaml >/dev/null
+fi
+
+sudo systemctl restart matrix-synapse
+```
+
+Проверка:
+
+```bash
+grep -n '^max_upload_size:' /etc/matrix-synapse/homeserver.yaml
+sudo systemctl status matrix-synapse --no-pager
+```
+
+### 2. Выставить лимит в nginx
+
+```bash
+sudo cp /etc/nginx/sites-available/matrix.ibessonniy.ru /etc/nginx/sites-available/matrix.ibessonniy.ru.bak.$(date +%F-%H%M%S)
+sudo sed -i -E 's/client_max_body_size[[:space:]]+[0-9]+[kKmMgG]?;/client_max_body_size 1G;/g' /etc/nginx/sites-available/matrix.ibessonniy.ru
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Проверка:
+
+```bash
+sudo nginx -T | grep -n 'client_max_body_size'
+```
+
+### 3. Проверить через Matrix API
+
+```bash
+curl -i https://matrix.ibessonniy.ru/_matrix/client/versions
+curl -i https://matrix.ibessonniy.ru/_matrix/media/v3/config
+curl -i https://matrix.ibessonniy.ru/_matrix/media/r0/config
+```
+
+Если `media/*/config` возвращает `401`, это допустимо для части конфигураций.
+В таком случае проверь с токеном:
+
+```bash
+source /etc/element-auth-gateway/app.env
+curl -i -H "Authorization: Bearer ${SYNAPSE_ADMIN_TOKEN}" \
+  https://matrix.ibessonniy.ru/_matrix/media/v3/config
+```
+
+Проверка в обход nginx (на самом сервере):
+
+```bash
+curl -i http://127.0.0.1:8008/_matrix/media/v3/config
+```
+
+Ожидаемое значение для 1 ГБ:
+- `"m.upload.size": 1073741824`
+
+### 4. Если `curl -sS` показывает «пусто»
+
+`curl -sS` скрывает HTTP-заголовки и может не показывать тело там, где оно отсутствует.  
+Для диагностики всегда используй `-i` или `-v`:
+
+```bash
+curl -i https://matrix.ibessonniy.ru/_matrix/media/v3/config
+```
+
+### 5. Откат
+
+Если нужно откатить быстро:
+
+```bash
+sudo cp /etc/matrix-synapse/homeserver.yaml.bak.<TIMESTAMP> /etc/matrix-synapse/homeserver.yaml
+sudo cp /etc/nginx/sites-available/matrix.ibessonniy.ru.bak.<TIMESTAMP> /etc/nginx/sites-available/matrix.ibessonniy.ru
+
+sudo systemctl restart matrix-synapse
+sudo nginx -t && sudo systemctl reload nginx
+```
