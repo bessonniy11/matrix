@@ -9,7 +9,7 @@
 	url = https://github.com/bessonniy11/element-ios.git
 [submodule "projects/element-x-ios"]
 	path = projects/element-x-ios
-	url = https://github.com/element-hq/element-x-ios.git
+	url = https://github.com/bessonniy11/element-x-ios.git
 [submodule "projects/element-android"]
 	path = projects/element-android
 	url = https://github.com/bessonniy11/element-android.git
