@@ -348,3 +348,51 @@ sudo cp /etc/nginx/sites-available/matrix.ibessonniy.ru.bak.<TIMESTAMP> /etc/ngi
 sudo systemctl restart matrix-synapse
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+## Сборка Windows EXE для Element Desktop (из локальных изменений element-web)
+
+Этот сценарий нужен, если вы меняли фронтенд в `projects/element-web/apps/web` и хотите получить `.exe`, который содержит именно эти локальные правки.
+
+### Важно
+
+- Не запускайте `pnpm run fetch` в `apps/desktop` для такого кейса: `fetch` скачивает релизный web-пакет и перезаписывает локальные изменения.
+- На Windows для `apps/web` нужен `sh` (используется `rethemendex.sh`). Проще всего добавить Git Bash в `PATH` текущей сессии PowerShell.
+
+### Шаг 1. Собрать локальный webapp
+
+```powershell
+cd D:\angular5\matrix\projects\element-web\apps\web
+$env:Path = "C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;$env:Path"
+$env:NX_DAEMON = "false"
+pnpm build
+```
+
+Ожидаемый результат: свежий `apps/web/webapp`.
+
+### Шаг 2. Упаковать локальный webapp в desktop
+
+```powershell
+cd D:\angular5\matrix\projects\element-web\apps\desktop
+
+Remove-Item .\webapp -Recurse -Force -ErrorAction SilentlyContinue
+Copy-Item ..\web\webapp .\webapp -Recurse -Force
+
+pnpm run asar-webapp
+pnpm run build:64
+```
+
+### Где лежат артефакты
+
+- Инсталлер EXE: `projects/element-web/apps/desktop/dist/squirrel-windows/Element Setup <version>.exe`
+- MSI: `projects/element-web/apps/desktop/dist/Element <version>.msi`
+
+### Если EXE-установка падает (Squirrel)
+
+Перед повторной установкой:
+
+```powershell
+Stop-Process -Name Element -Force -ErrorAction SilentlyContinue
+Remove-Item "$env:LOCALAPPDATA\element-desktop" -Recurse -Force -ErrorAction SilentlyContinue
+```
+
+После этого запустить `Element Setup <version>.exe` снова. Если проблема повторяется, устанавливать `.msi` из `dist`.
