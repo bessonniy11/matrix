@@ -358,6 +358,13 @@ sudo nginx -t && sudo systemctl reload nginx
 - Не запускайте `pnpm run fetch` в `apps/desktop` для такого кейса: `fetch` скачивает релизный web-пакет и перезаписывает локальные изменения.
 - На Windows для `apps/web` нужен `sh` (используется `rethemendex.sh`). Проще всего добавить Git Bash в `PATH` текущей сессии PowerShell.
 
+ЗАПУСК WEB ЛОКАЛЬНО:
+
+$env:Path += ";C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin"
+$env:NX_DAEMON="false"
+cd D:\angular5\matrix\projects\element-web\apps\web
+pnpm start
+
 ### Шаг 1. Собрать локальный webapp
 
 ```powershell
