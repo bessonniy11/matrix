@@ -432,3 +432,64 @@ Remove-Item "$env:LOCALAPPDATA\element-desktop" -Recurse -Force -ErrorAction Sil
 Кратко по эффекту:
 - Было: в `key_storage_out_of_sync` импорт недоступен из UI.
 - Стало: импорт доступен сразу на экране рассинхрона, без перехода в advanced-панель.
+
+## Windows: единый флоу сборки Element Desktop (.exe) из локальных изменений web
+
+Ниже каноничный сценарий для этого монорепозитория.  
+Используй его всегда, чтобы получить сборку в стандартную папку `apps/desktop/dist` без `dist2`.
+
+### Что важно заранее
+
+- Не использовать `pnpm run fetch` в `apps/desktop`, если собираешь локальные изменения web: `fetch` перезаписывает web-пакет релизным.
+- Предупреждения webpack про размер ассетов (`asset size limit`) не валят сборку — это именно warning.
+- Перед упаковкой закрой установленный Element Desktop, чтобы не было lock-файлов.
+
+### Каноничные команды (PowerShell)
+
+```powershell
+# 0) Закрыть возможные процессы, которые держат файлы
+Stop-Process -Name Element -Force -ErrorAction SilentlyContinue
+Stop-Process -Name electron -Force -ErrorAction SilentlyContinue
+
+# 1) Сборка web (чистый webapp, без накопления старых bundles)
+cd D:\angular5\matrix\projects\element-web\apps\web
+$env:Path = "C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;$env:Path"
+$env:NX_DAEMON = "false"
+Remove-Item .\webapp -Recurse -Force -ErrorAction SilentlyContinue
+pnpm build
+
+# 2) Упаковка webapp в desktop
+cd ..\desktop
+Remove-Item .\webapp -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item .\webapp.asar -Force -ErrorAction SilentlyContinue
+Copy-Item ..\web\webapp .\webapp -Recurse -Force
+pnpm run asar-webapp
+
+# 3) Контроль размера asar (для MSI нужен < 2GB)
+(Get-Item .\webapp.asar).Length
+
+# 4) Сборка desktop в стандартный dist
+# Вариант A: только EXE (Squirrel installer)
+pnpm exec electron-builder --x64 --win squirrel
+
+# Вариант B: EXE + MSI
+# pnpm run build:64
+```
+
+### Где лежат артефакты
+
+- EXE установщик: `D:\angular5\matrix\projects\element-web\apps\desktop\dist\squirrel-windows\Element Setup <version>.exe`
+- MSI (если собирался): `D:\angular5\matrix\projects\element-web\apps\desktop\dist\Element <version>.msi`
+
+### Если сборка упала
+
+1. Ошибка `LGHT0263 ... webapp.asar is too large (must be < 2147483648)`:
+   Причина: в `apps/web/webapp` накопились старые `bundles/*`.
+   Решение: обязательно удалять `apps/web/webapp` перед `pnpm build` (это уже есть в каноничных командах выше).
+
+2. Ошибка `cannot access ... dist\\win-unpacked\\resources\\webapp.asar (used by another process)`:
+   Причина: файл заблокирован процессом (обычно Element/electron/Explorer/антивирус).
+   Решение:
+   - закрыть Element/electron процессы;
+   - закрыть окно проводника на `dist\win-unpacked`, если открыто;
+   - повторить команду сборки в тот же `dist` (без `dist2`).
